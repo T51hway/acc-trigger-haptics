@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 """控制面板：状态灯 + 五个滑块 + 起停 + 代理 DLL 装卸。
 
-为什么面板自带一份循环，而不是复用 main.py：
-    `main.py` 是目前唯一实车验证过的链路，也是出问题时的退路。
-    这里单独放一份循环，改面板就不会波及退路。
-    代价是这段循环逻辑有两份，**改的时候要一起改**（main.py 里也有注释提醒）。
+运行协调已统一到 runtime.py；这里的 Runner 只是 GUI 线程与 Runtime 之间的轻量适配器。
 
 线程分工（很重要）：
     - 主线程：tkinter 的界面，只做界面，绝不碰手柄和共享内存
-    - 后台线程 Runner：60Hz 读遥测 → 判断 → 写马达，结果放在一把锁保护的字典里
+    - 后台线程 Runner：调用 Runtime.run()，结果放在一把锁保护的状态里
     界面每 200ms 取一次状态，所以界面卡一下也不会影响震动。
 
 启动方式（日常）：
@@ -45,12 +42,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
-from acc_telemetry import AccTelemetry                     # noqa: E402
 from haptics_engine import (                               # noqa: E402
-    HapticsEngine, config_path, load_tuning, load_tuning_result,
-    write_default_config,
+    config_path, load_tuning, write_default_config,
 )
-from pad_driver import PadBusy, PadDriver                  # noqa: E402
 from version import VERSION                                # noqa: E402
 from i18n import (                                          # noqa: E402
     get_language, set_language, system_language, t,
@@ -404,27 +398,6 @@ def restore_proxy(folder):
     return {"action": "renamed"}
 
 
-def mtime_of(path):
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return None
-
-
-def read_tuning_quiet(path, fallback):
-    """读手感设置，返回 (ok, tuning, 提示文本)。
-
-    提示交给 load_tuning_result 的 report 回调收集，不去重定向 stdout：
-    Runner 是后台线程，redirect_stdout 会连主线程和其他线程的输出一起吞掉。
-    热更新失败后会每秒重试，提示由调用方只在状态变化时说一次；
-    否则一个一直写坏的文件会每秒刷一行同样的错误。
-    """
-    notes = []
-    ok, tuning = load_tuning_result(
-        path, fallback=fallback, report=notes.append)
-    return ok, tuning, "\n".join(notes)
-
-
 # TOML 合法的裸数字写法：普通整数/小数、指数、下划线分隔、十六/八/二进制、inf/nan。
 # 面板只写小数，但用户手改过的文件里可能是 1e0 或 1_0.0，必须原地替换而不是追加新键。
 _TOML_NUMBER = r"""
@@ -601,224 +574,25 @@ def save_values(path, values):
 # 后台循环（和 main.py 同一套逻辑，两份分开维护）
 # ══════════════════════════════════════════════════════════════════
 class Runner(threading.Thread):
-    """60Hz 循环。界面只通过 state() 看结果，通过 set_drive() 起停。"""
+    """Thin GUI-thread adapter; application coordination lives in Runtime."""
 
     def __init__(self, log):
         super().__init__(name="haptics-loop", daemon=True)
-        self._log = log
-        self._guard = threading.RLock()
-        self._stop_event = threading.Event()
-        self._want_drive = False
-        self._driver = None
-        self._telemetry = None
-        self._state = {
-            "acc": False,       # 遥测有没有数据
-            "pad": False,       # 手柄连没连
-            "driving": False,   # 震动开没开
-            "message": "",
-        }
+        from runtime import Runtime
+        self._runtime = Runtime(hz=60.0, auto_drive=False, log=log)
 
-    # ── 给界面用 ─────────────────────────────────────────────────
     def state(self):
-        with self._guard:
-            return dict(self._state)
+        return self._runtime.state()
 
     def set_drive(self, wanted):
-        with self._guard:
-            self._want_drive = bool(wanted)
-            self._state["message"] = (t("log_starting") if wanted
-                                      else t("log_stopping"))
+        self._runtime.set_drive(wanted)
 
     def shutdown(self):
-        self._stop_event.set()
+        self._runtime.request_stop()
         self.join(timeout=3.0)
 
-    def _note(self, text):
-        with self._guard:
-            self._state["message"] = text
-        self._log(text)
-
-    # ── 主循环 ───────────────────────────────────────────────────
     def run(self):
-        loop_error = None
-        try:
-            try:
-                self._telemetry = AccTelemetry(log=self._log)
-            except Exception as exc:
-                self._note(t("log_telemetry_open_fail", exc))
-                return
-
-            tuning_file = config_path()
-            # 先记时间戳再读文件：读的瞬间文件可能刚被改过，宁可下一轮多读一次，
-            # 也不能把没读到的版本当成已加载。
-            config_mtime = mtime_of(tuning_file)
-            initial_ok, initial_tuning, initial_detail = read_tuning_quiet(
-                tuning_file, None)
-            if initial_detail:
-                self._log(initial_detail)
-            engine = HapticsEngine(initial_tuning)
-            reload_failed = not initial_ok
-            last_config_check = 0.0
-            have_signal = False
-            interval = 1.0 / 60.0
-            next_tick = time.perf_counter()
-
-            while not self._stop_event.is_set():
-                now = time.perf_counter()
-                driver = self._sync_driver(engine)
-
-                try:
-                    snap = self._telemetry.latest()
-                except Exception as exc:
-                    self._note(t("log_telemetry_error", exc))
-                    snap = None
-
-                if snap is None:
-                    # 没数据就不要喂旧快照：清零一次，引擎的包络也一起清掉
-                    if have_signal:
-                        have_signal = False
-                        engine.reset()
-                        if driver is not None:
-                            driver.set_vibration()
-                else:
-                    have_signal = True
-                    if driver is not None:
-                        try:
-                            motors = engine.update(snap, now=now)
-                        except Exception as exc:
-                            # 这一帧算不出来：先让四个马达立刻归零，再清掉引擎状态。
-                            # 任何一步失败都不能挡住后面几步。
-                            have_signal = False
-                            self._note(t("log_master_error", exc))
-                            try:
-                                driver.set_vibration()
-                            except Exception as zero_exc:
-                                self._log(t("log_zero_fail", zero_exc))
-                            try:
-                                engine.reset()
-                            except Exception as reset_exc:
-                                self._log(t("log_reset_fail", reset_exc))
-                        else:
-                            try:
-                                driver.set_vibration(*motors)
-                            except Exception as exc:
-                                self._note(t("log_master_error", exc))
-
-                with self._guard:
-                    self._state["acc"] = snap is not None
-                    self._state["pad"] = bool(
-                        driver is not None and driver.connected)
-                    self._state["driving"] = driver is not None
-
-                # 手感文件热更新：面板自己写的也算，值一样，重载无害。
-                # 读取失败时继续用上次成功的设置，不跳回默认值。
-                if now - last_config_check >= 1.0:
-                    last_config_check = now
-                    mtime = mtime_of(tuning_file)
-                    # 上次读失败就不看 mtime，下一轮接着重试：用户可能原地
-                    # 修好文件但 mtime 没变（同秒写入、复制保留时间戳）。
-                    if reload_failed or mtime != config_mtime:
-                        ok, tuning, detail = read_tuning_quiet(
-                            tuning_file, engine.tuning)
-                        if ok:
-                            config_mtime = mtime
-                            reload_failed = False
-                            engine.set_tuning(tuning)
-                            if detail:
-                                self._log(detail.strip())
-                            self._log(t("log_reloaded"))
-                        elif not reload_failed:
-                            # 一直坏着的文件只提示一次，重试过程保持安静。
-                            reload_failed = True
-                            self._note(detail.strip()
-                                       or t("log_reload_kept"))
-
-                next_tick += interval
-                delay = next_tick - time.perf_counter()
-                if delay > 0.0:
-                    time.sleep(delay)
-                else:
-                    next_tick = time.perf_counter()
-        except Exception as exc:
-            # 循环本身（不是单帧计算）炸了：记下来，交给 finally 统一收尾。
-            loop_error = exc
-            self._note(t("log_loop_exit", type(exc).__name__, exc))
-        finally:
-            self._cleanup(loop_error)
-
-    def _cleanup(self, loop_error=None):
-        """线程退出时一定走这里：停止写入、清零、关遥测、更新面板状态。
-
-        每一步单独 try：某一步失败也要把剩下的步骤做完。
-        """
-        with self._guard:
-            driver = self._driver
-            self._driver = None
-            self._want_drive = False
-
-        if driver is not None:
-            try:
-                driver.set_vibration()
-            except Exception as exc:
-                self._log(t("log_cleanup_zero_fail", exc))
-            try:
-                driver.stop()
-            except Exception as exc:
-                self._log(t("log_cleanup_driver_fail", exc))
-
-        telemetry, self._telemetry = self._telemetry, None
-        if telemetry is not None:
-            try:
-                telemetry.close()
-            except Exception as exc:
-                self._log(t("log_cleanup_telemetry_fail", exc))
-
-        with self._guard:
-            self._state["driving"] = False
-            self._state["pad"] = False
-            self._state["acc"] = False
-            if loop_error is not None:
-                self._state["message"] = t(
-                    "log_loop_exit", type(loop_error).__name__, loop_error)
-
-    def _sync_driver(self, engine):
-        """起停都放在这个线程里做：start() 可能卡几百毫秒，不能放进界面线程。"""
-        with self._guard:
-            wanted = self._want_drive
-            driver = self._driver
-
-        if wanted and driver is None:
-            try:
-                new = PadDriver(log=self._log)
-                new.start(wait=0.0)
-            except PadBusy as exc:
-                with self._guard:
-                    self._want_drive = False
-                self._note(str(exc))
-                return None
-            except Exception as exc:
-                with self._guard:
-                    self._want_drive = False
-                self._note(t("log_driver_fail", exc))
-                return None
-            with self._guard:
-                self._driver = new
-            engine.reset()
-            self._note(t("log_drive_started"))
-            return new
-
-        if not wanted and driver is not None:
-            with self._guard:
-                self._driver = None
-            try:
-                driver.stop()
-            except Exception:
-                pass
-            self._note(t("log_drive_stopped"))
-            return None
-
-        return driver
-
+        self._runtime.run()
 
 # ══════════════════════════════════════════════════════════════════
 # 界面

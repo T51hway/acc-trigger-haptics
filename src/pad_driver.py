@@ -31,10 +31,11 @@
        完全静止在 0 的时候不重复写；只要有一个马达不是 0，就每个节拍都写。
        不做"值不变就少发"的优化：报文尾部带着脉冲参数，多久会失效没确认过，
        而 60Hz 连续写是实测"又稳又满"的那条路，不拿它做实验。
-    3. 回零必须立刻发，不等下一个节拍；stop() / 异常退出一定清零。
+    3. 回零必须立刻发，不等下一个节拍；stop() / 异常退出由写入线程负责清零。
     4. 连接会掉（蓝牙断开/拔线）。断开后每秒重试，连上后自动接着写。
     5. 同一时间只允许一个写入者（两个会互相打断），用命名互斥体挡住。
-    6. 点窗口 ×、注销、关机时 atexit 不会跑，用 SetConsoleCtrlHandler 抢一包零。
+    6. 点窗口 ×、注销、关机时 atexit 不会跑；SetConsoleCtrlHandler 只通知
+       写入线程退出，由该线程完成清零和句柄回收，避免跨线程抢设备句柄。
 
 用法：
     from pad_driver import PadDriver
@@ -317,7 +318,8 @@ class PadDriver:
     （这是有意的——马达只关心"现在该多强"，不关心历史）。
 
     典型生命周期：start() → 反复 set_vibration() → stop()。
-    stop() 一定会清零，而且可以重复调用；进程正常退出时由 atexit 兜底。
+    stop() 请求写入线程清零并退出；HID 句柄始终由写入线程独占回收。
+    stop() 可以重复调用；进程正常退出时由 atexit 兜底。
     """
 
     def __init__(self, hz=DEFAULT_HZ, log=_console_log):
@@ -329,13 +331,27 @@ class PadDriver:
         self._log = log
 
         self._handle = None
+        self._connected = False
         self._path = None
         self._product_id = None
         self._mutex = None
 
         self._target = (0.0, 0.0, 0.0, 0.0)
+        self._target_generation = 0
+        self._write_ack_generation = 0
+        self._write_ack_results = {}
         self._last_sent = None          # 上次成功写出的整数档位
         self._last_send_at = 0.0
+        self._write_error_generation = 0
+        self._writer_error_generation = 0
+        self._last_error = None
+        self._zero_request_generation = 0
+        self._zero_ack_generation = 0
+        self._zero_condition = threading.Condition()
+        self._zero_requests = []
+        self._zero_ack_results = {}
+        self._cleanup_error = None
+        self._disable_reconnect = False
 
         self._cond = threading.Condition()
         self._stopping = False
@@ -382,16 +398,44 @@ class PadDriver:
             if self._handle is None:
                 self._say(t("pad_no_device", RECONNECT_INTERVAL))
 
-            thread = threading.Thread(target=self._writer_loop,
-                                      name="pad-writer", daemon=True)
-            self._thread = thread
-            thread.start()
             if not self._atexit_registered:
                 atexit.register(self.stop)
                 self._atexit_registered = True
             self._install_close_handler()
+            thread = threading.Thread(target=self._writer_loop,
+                                      name="pad-writer", daemon=True)
+            self._thread = thread
+            thread.start()
         except BaseException:
-            self._release_instance_lock()
+            # 写入线程尚未成功接管资源，启动线程仍是唯一句柄使用者。
+            if self._handle is not None:
+                try:
+                    self._write_levels((0, 0, 0, 0))
+                except Exception:
+                    pass
+                try:
+                    _close_handle(self._handle)
+                except Exception:
+                    pass
+                with self._zero_condition:
+                    self._handle = None
+                    self._connected = False
+                    self._product_id = None
+            try:
+                self._uninstall_close_handler()
+            except Exception:
+                pass
+            if self._atexit_registered:
+                try:
+                    atexit.unregister(self.stop)
+                except Exception:
+                    pass
+                self._atexit_registered = False
+            self._thread = None
+            try:
+                self._release_instance_lock()
+            except Exception:
+                pass
             raise
 
     def set_vibration(self, left_grip=0.0, right_grip=0.0,
@@ -405,61 +449,145 @@ class PadDriver:
         with self._cond:
             was_active = any(self._target)
             self._target = values
+            self._target_generation += 1
+            generation = self._target_generation
+            with self._zero_condition:
+                for old_generation, result in tuple(self._write_ack_results.items()):
+                    if result is None:
+                        self._write_ack_results[old_generation] = False
+                self._write_ack_results[generation] = None
+                self._prune_results(self._write_ack_results)
+                self._zero_condition.notify_all()
             # 从"在震"回到"全零"：立刻叫醒写入线程，不等下一个节拍。
-            if was_active and not any(values):
+            if was_active and not any(values) or not self._thread:
                 self._wake = True
-                self._cond.notify()
+                self._cond.notify_all()
+        return generation
+
+    def wait_write_ack(self, generation, timeout=1.0):
+        deadline = time.monotonic() + timeout
+        with self._zero_condition:
+            while self._write_ack_results.get(generation) is None:
+                if generation not in self._write_ack_results:
+                    return False
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or self._cleanup_error is not None:
+                    self._write_ack_results[generation] = False
+                    return False
+                self._zero_condition.wait(remaining)
+            return self._write_ack_results[generation] is True
+
+    def request_zero(self):
+        """Queue a zero report owned and written by the HID writer thread."""
+        with self._zero_condition:
+            self._zero_request_generation += 1
+            request_id = self._zero_request_generation
+            self._zero_requests.append(request_id)
+            self._zero_ack_results[request_id] = None
+            self._prune_results(self._zero_ack_results)
+        with self._cond:
+            self._target = (0.0, 0.0, 0.0, 0.0)
+            with self._zero_condition:
+                for generation, result in tuple(self._write_ack_results.items()):
+                    if result is None:
+                        self._write_ack_results[generation] = False
+                self._zero_condition.notify_all()
+            self._wake = True
+            self._cond.notify_all()
+        return request_id
+
+    def wait_zero_ack(self, request_id, timeout=1.0):
+        deadline = time.monotonic() + timeout
+        with self._zero_condition:
+            while self._zero_ack_results.get(request_id) is None:
+                if request_id not in self._zero_ack_results:
+                    return False
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or self._cleanup_error is not None:
+                    self._zero_ack_results[request_id] = False
+                    return False
+                self._zero_condition.wait(remaining)
+            return self._zero_ack_results[request_id] is True
+
+    @staticmethod
+    def _prune_results(results, keep=128):
+        completed = [key for key, value in results.items() if value is not None]
+        for key in completed[:-keep]:
+            results.pop(key, None)
+
+    def _publish_write_result(self, generation, success):
+        if generation is None:
+            return
+        with self._zero_condition:
+            if self._write_ack_results.get(generation) is None:
+                self._write_ack_results[generation] = bool(success)
+                if success:
+                    self._write_ack_generation = max(
+                        self._write_ack_generation, generation)
+                self._prune_results(self._write_ack_results)
+            self._zero_condition.notify_all()
+
+    def _publish_zero_result(self, request_ids, success):
+        if not request_ids:
+            return
+        with self._zero_condition:
+            for request_id in request_ids:
+                if self._zero_ack_results.get(request_id) is None:
+                    self._zero_ack_results[request_id] = bool(success)
+                    if success:
+                        self._zero_ack_generation = max(
+                            self._zero_ack_generation, request_id)
+            self._prune_results(self._zero_ack_results)
+            self._zero_condition.notify_all()
+
+    def zero_and_wait(self, timeout=1.0):
+        request_id = self.request_zero()
+        return self.wait_zero_ack(request_id, timeout)
 
     def stop(self):
-        """停线程、清零、释放设备和单实例锁。可以重复调用。"""
+        """请求写入线程停止并等待其自行清零、关闭设备。可以重复调用。
+
+        超时后不抢占 HID 句柄，也不释放单实例锁；由写入线程在最终退出时
+        完成资源回收。这样即使 WriteFile 暂时卡住，也不会与它并发关闭句柄。
+        """
         with self._cond:
             self._stopping = True
+            self._target = (0.0, 0.0, 0.0, 0.0)
             self._cond.notify_all()
 
-        thread, self._thread = self._thread, None
+        thread = self._thread
+        alive = False
         if thread is not None and thread is not threading.current_thread():
             thread.join(STOP_JOIN_TIMEOUT)
             if thread.is_alive():
+                alive = True
                 self._say(t("pad_stop_slow"))
-
-        # 不管线程是怎么没的，最后自己清一次零。
-        if self._handle is not None:
-            try:
-                self._write_levels((0, 0, 0, 0))
-            except Exception:
-                pass
-            _close_handle(self._handle)
-            self._handle = None
-        self._last_sent = None
-        with self._cond:
-            self._target = (0.0, 0.0, 0.0, 0.0)
-        self._uninstall_close_handler()
-        self._release_instance_lock()
-
-        if self._atexit_registered:
-            try:
-                atexit.unregister(self.stop)
-            except Exception:
-                pass
-            self._atexit_registered = False
+        with self._zero_condition:
+            if self._cleanup_error is not None:
+                raise PadError(str(self._cleanup_error))
+        return not alive
 
     def status(self):
         """给界面/日志看的一小块状态。"""
         with self._cond:
             target = self._target
-            last_sent = self._last_sent
-        return {
-            "connected": self._handle is not None,
-            "channel": "HID 0x03" if self._handle is not None else None,
-            "product_id": self._product_id,
-            "hz": self._hz,
-            "target": target,
-            "last_sent": last_sent,
-        }
+        with self._zero_condition:
+            return {
+                "connected": self._connected,
+                "channel": "HID 0x03" if self._connected else None,
+                "product_id": self._product_id,
+                "hz": self._hz,
+                "target": target,
+                "last_sent": self._last_sent,
+                "write_error_generation": self._write_error_generation,
+                "writer_error_generation": self._writer_error_generation,
+                "last_error": self._last_error,
+            }
 
     @property
     def connected(self):
-        return self._handle is not None
+        with self._zero_condition:
+            return self._connected
 
     def __enter__(self):
         self.start()
@@ -471,34 +599,106 @@ class PadDriver:
 
     # ── 写入线程 ──────────────────────────────────────────────────
     def _writer_loop(self):
-        next_tick = time.perf_counter()
-        while True:
-            with self._cond:
-                while not self._stopping:
-                    remaining = next_tick - time.perf_counter()
-                    if remaining <= 0.0 or self._wake:
-                        break
-                    self._cond.wait(remaining)
-                if self._stopping:
-                    return
-                self._wake = False
-                target = self._target
+        try:
+            next_tick = time.perf_counter()
+            while True:
+                with self._cond:
+                    while not self._stopping:
+                        remaining = next_tick - time.perf_counter()
+                        if remaining <= 0.0 or self._wake:
+                            break
+                        self._cond.wait(remaining)
+                    if self._stopping:
+                        return
+                    self._wake = False
+                    target = self._target
+                    target_generation = self._target_generation
 
-            try:
-                self._tick(target)
-            except Exception as exc:
+                before_write_errors = self.status()["write_error_generation"]
+                try:
+                    self._tick(target, target_generation)
+                except Exception as exc:
+                    with self._zero_condition:
+                        if self._write_error_generation == before_write_errors:
+                            self._writer_error_generation += 1
+                            self._last_error = str(exc)
+                        self._zero_condition.notify_all()
+                    with self._cond:
+                        self._stopping = True
+                    self._publish_write_result(target_generation, False)
+                    with self._zero_condition:
+                        pending_zeros = list(self._zero_requests)
+                        self._zero_requests.clear()
+                    self._publish_zero_result(pending_zeros, False)
+                    now = time.perf_counter()
+                    if now >= self._next_error_report:
+                        self._next_error_report = now + 5.0
+                        self._say(t("pad_loop_error", type(exc).__name__, exc))
+
+                next_tick += self._interval
                 now = time.perf_counter()
-                if now >= self._next_error_report:
-                    self._next_error_report = now + 5.0
-                    self._say(t("pad_loop_error", type(exc).__name__, exc))
+                if next_tick < now - self._interval:
+                    next_tick = now       # 落后太多就不追帧，从现在重新排
+        finally:
+            self._cleanup_writer_resources()
 
-            next_tick += self._interval
-            now = time.perf_counter()
-            if next_tick < now - self._interval:
-                next_tick = now       # 落后太多就不追帧，从现在重新排
+    def _cleanup_writer_resources(self):
+        """仅由写入线程调用：清零并回收它独占的 HID 句柄和实例锁。"""
+        handle = self._handle
+        if handle is not None:
+            try:
+                if self._write_levels((0, 0, 0, 0)):
+                    with self._zero_condition:
+                        self._last_sent = (0, 0, 0, 0)
+                else:
+                    self._record_cleanup_error(self._last_error)
+            except Exception as exc:
+                self._record_cleanup_error(exc)
+            try:
+                _close_handle(handle)
+            except Exception as exc:
+                self._record_cleanup_error(exc)
+            with self._zero_condition:
+                self._handle = None
+                self._connected = False
+                self._product_id = None
 
-    def _tick(self, target):
+        with self._cond:
+            self._target = (0.0, 0.0, 0.0, 0.0)
+
+        try:
+            self._uninstall_close_handler()
+        except Exception as exc:
+            self._record_cleanup_error(exc)
+        try:
+            self._release_instance_lock()
+        except Exception as exc:
+            self._record_cleanup_error(exc)
+        if self._atexit_registered:
+            try:
+                atexit.unregister(self.stop)
+            except Exception:
+                pass
+            self._atexit_registered = False
+
+        with self._cond:
+            if self._thread is threading.current_thread():
+                self._thread = None
+        with self._zero_condition:
+            self._zero_condition.notify_all()
+
+    def _record_cleanup_error(self, error):
+        with self._zero_condition:
+            if self._cleanup_error is None:
+                self._cleanup_error = error
+            self._zero_condition.notify_all()
+
+    def _tick(self, target, target_generation=None):
+        if target_generation is None:
+            target_generation = self._target_generation
         if self._handle is None:
+            if self._disable_reconnect:
+                return
             now = time.perf_counter()
             if now < self._next_connect_at:
                 return
@@ -508,14 +708,35 @@ class PadDriver:
 
         levels = _levels(target)
         # 空闲时只定期探测连接；回零和有震动时仍在当前节拍写出。
-        if (levels == self._last_sent == (0, 0, 0, 0)
+        with self._zero_condition:
+            zero_requests = list(self._zero_requests)
+            self._zero_requests.clear()
+        force_zero = bool(zero_requests)
+        if (not force_zero and levels == self._last_sent == (0, 0, 0, 0)
+                and self._write_ack_results.get(target_generation) is True
                 and time.perf_counter() - self._last_send_at < IDLE_PROBE_INTERVAL):
             return
-        if not self._write_levels(levels):
+        if force_zero:
+            levels = (0, 0, 0, 0)
+        try:
+            success = self._write_levels(levels)
+        except Exception:
+            self._publish_write_result(target_generation, False)
+            self._publish_zero_result(zero_requests, False)
+            self._drop_link(t("pad_write_fail", ctypes.get_last_error()))
+            raise
+        if not success:
+            self._publish_write_result(target_generation, False)
+            self._publish_zero_result(zero_requests, False)
             self._drop_link(t("pad_write_fail", ctypes.get_last_error()))
             return
-        self._last_sent = levels
+        with self._zero_condition:
+            self._last_sent = levels
         self._last_send_at = time.perf_counter()
+        if force_zero:
+            self._publish_zero_result(zero_requests, True)
+        else:
+            self._publish_write_result(target_generation, True)
 
     # ── 连接维护 ──────────────────────────────────────────────────
     def _connect(self):
@@ -533,34 +754,64 @@ class PadDriver:
             self._handle = handle
             # 试写。不能靠 HidP_GetCaps：它只报第一个集合，会假阴性。
             try:
-                writable = self._write_levels((0, 0, 0, 0))
+                writable = self._write_levels((0, 0, 0, 0),
+                                               record_failure=False)
             except Exception:
                 writable = False
             if writable:
                 self._path = path
-                self._product_id = product_id
-                self._last_sent = (0, 0, 0, 0)
+                with self._zero_condition:
+                    self._product_id = product_id
+                    self._connected = True
+                    self._last_sent = (0, 0, 0, 0)
+                    self._zero_condition.notify_all()
                 self._last_send_at = time.perf_counter()
                 self._say(t("pad_connected", product_id))
                 return True
             _close_handle(handle)
-            self._handle = None
+            with self._zero_condition:
+                self._handle = None
+                self._connected = False
+                self._product_id = None
         return False
 
     def _drop_link(self, reason):
-        handle, self._handle = self._handle, None
-        self._last_sent = None
+        with self._zero_condition:
+            handle, self._handle = self._handle, None
+            self._connected = False
+            self._product_id = None
         if handle is not None:
             _close_handle(handle)
         self._say(t("pad_dropped", reason, RECONNECT_INTERVAL))
 
-    def _write_levels(self, levels):
+    def _write_levels(self, levels, *, record_failure=True):
         packet = _packet(levels)
         written = wintypes.DWORD(0)
-        ctypes.set_last_error(0)
-        ok = _k32.WriteFile(self._handle, packet, len(packet),
-                            ctypes.byref(written), None)
-        return bool(ok) and written.value == len(packet)
+        try:
+            ctypes.set_last_error(0)
+            ok = _k32.WriteFile(self._handle, packet, len(packet),
+                                ctypes.byref(written), None)
+            success = bool(ok) and written.value == len(packet)
+        except Exception as exc:
+            if record_failure:
+                self._record_write_failure(exc)
+            raise
+        if not success and record_failure:
+            self._record_write_failure(PadError(
+                "WriteFile failed: error=%s bytes=%s/%s" % (
+                    ctypes.get_last_error(), written.value, len(packet))))
+        return success
+
+    def _record_write_failure(self, error):
+        with self._zero_condition:
+            self._write_error_generation += 1
+            self._last_error = str(error)
+            self._zero_condition.notify_all()
+
+    def disable_reconnect(self):
+        """Stop automatic retries after Runtime observes a fatal write failure."""
+        self._disable_reconnect = True
+        return self.stop()
 
     # ── 单实例 ────────────────────────────────────────────────────
     def _acquire_instance_lock(self):
@@ -605,19 +856,17 @@ class PadDriver:
         self._ctrl_handler = None
 
     def _on_console_event(self, event):
-        """系统线程里跑：只做最少的事，别跟主线程抢着收尾。"""
+        """系统线程只请求写入线程收尾，不直接访问 HID 句柄。"""
         if event not in CONSOLE_CLEANUP_EVENTS:
             return False
-        # 先叫停写入循环，等可能正在写的那一拍走完，再补一包零。
         with self._cond:
             self._stopping = True
+            self._target = (0.0, 0.0, 0.0, 0.0)
             self._cond.notify_all()
-        time.sleep(0.05)
-        if self._handle is not None:
-            try:
-                self._write_levels((0, 0, 0, 0))
-            except Exception:
-                pass
+            thread = self._thread
+        # 给写入线程机会在退出前清零并关闭句柄；这里不碰 HID 资源。
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(STOP_JOIN_TIMEOUT)
         return False
 
     # ── 日志 ──────────────────────────────────────────────────────
