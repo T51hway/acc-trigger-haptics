@@ -8,7 +8,9 @@
 给《神力科莎：竞技版》（ACC）补上 Xbox 手柄的**扳机震动**。ACC 原生只震两个握把；
 这个程序读游戏遥测，把四个马达都用起来：握把给路感，扳机给刹车、油门和轮胎极限。
 
-**当前版本 v0.2.4** · [下载最新版](https://github.com/T51hway/acc-trigger-haptics/releases/latest) · 约 11 MB，单文件，不需要安装 Python。
+**稳定版：v0.2.4**（单文件 exe，约 11 MB）· [最新已发布版本](https://github.com/T51hway/acc-trigger-haptics/releases/latest)
+
+> **v0.2.5 发布候选（未发布）。** 源码和运行入口现在报告 `v0.2.5`。2026-12-02 已在本地构建 onefile 候选；它不是公开发布，尚未创建 GitHub Release。
 
 ![控制面板](docs/panel.png)
 
@@ -16,16 +18,28 @@
 
 ---
 
-## 安全性
+## 安全性与校验值
 
 程序没有数字签名，Windows 可能提示「未知发布者」，这是正常的。
 
-- exe 指纹（SHA256）：`557b94e2353aaa80e1bf66785f0faeaf398513d0838c9358f791f764dd145d4f`
-- 代理 DLL 指纹（SHA256）：`8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
-- 代理 DLL 只有 60 行 C 源码：[`proxy.c`](tools/xinput_proxy/proxy.c)，编译命令在同目录的 README
-- 下载后双击 `校验哈希.bat`，它会比对上面的指纹并告诉你是否一致（只下载 exe 时校验 exe；从源码使用时会连代理 DLL 一起校验）
+### 历史 v0.2.4 指纹
 
-没有固定的多引擎扫描报告：exe 每次重新打包哈希都会变。需要的话，可以把 exe / 代理 DLL 上传到 VirusTotal，对照上面的指纹。
+下面的值属于上一次正式发布的 v0.2.4 构建。**不要用它们校验 v0.2.5。** 目前没有公开的 v0.2.5 发布产物或发布校验值。
+
+- v0.2.4 exe 指纹（SHA256）：`557b94e2353aaa80e1bf66785f0faeaf398513d0838c9358f791f764dd145d4f`
+- v0.2.4 代理 DLL 指纹（SHA256）：`8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
+- 当前源码树里的代理 DLL 仍是 `8e284775...afe6c`；这是源码文件，不是 v0.2.5 发布校验值。
+- 本工作区的 `校验哈希.bat` 仍写着 v0.2.4 的指纹；不要用它校验 v0.2.5 构建。
+- 代理 DLL 只有 60 行 C 源码：[`proxy.c`](tools/xinput_proxy/proxy.c)，编译命令在同目录的 README。
+
+### v0.2.5 本地发布候选（未发布）
+
+- 候选 exe：`dist\v0.2.5-candidate\ACC-Trigger-Haptics.exe`
+- 大小：10,780,263 字节
+- SHA256：`58A59EC39979DFAEEEC0636E5553B1A32FD4ED2BE5119C0D70D3327E85BB49D3`
+- 这是实际构建的本地候选，不是公开发布。`校验哈希.bat` 仍是 v0.2.4 的值，不会校验这个候选。
+
+没有固定的多引擎扫描报告：exe 每次重新打包哈希都会变。需要的话，可以把实际要用的 exe / 代理 DLL 上传到 VirusTotal，对照你正在测试的文件指纹。
 
 ---
 
@@ -66,8 +80,8 @@
 
 ### 步骤
 
-1. 从 [Releases](https://github.com/T51hway/acc-trigger-haptics/releases/latest) 下载
-   `ACC-Trigger-Haptics.exe`。
+1. 从 [Releases](https://github.com/T51hway/acc-trigger-haptics/releases/latest) 下载当前稳定版
+   `ACC-Trigger-Haptics.exe`（v0.2.4）；v0.2.5 尚未发布。
 2. 把它放进一个**普通文件夹**，比如 `D:\ACC-Trigger-Haptics\`。
    不要放 `C:\Program Files`，也不要每次从压缩包里直接双击——
    程序要在自己旁边写设置和日志。
@@ -86,6 +100,13 @@ ACC 用全屏时，Alt+Tab 切回面板；无边框窗口模式更方便调手�
 
 > 面板可以最小化，但**不要关**。关窗口会先停止震动并清零马达；
 > 用任务管理器强杀可能留下马达在震。程序没有托盘图标，也没有开机自启。
+
+### 停止、关闭与恢复原生
+
+- **停止震动**会停止输出并清零四个马达；面板和遥测继续运行，点 **开始震动** 可以恢复。
+- 关闭面板会停止震动并清零马达。可以最小化，但不要用任务管理器强杀。
+- 要恢复 ACC 原生震动：先点 **停止震动**，关闭面板，完全退出 ACC，再运行 **恢复原生**（源码工作区可运行 `恢复原生.bat`）。恢复后 ACC 原生震动回来，本项目的扳机震动和握把混音不再工作。
+- 恢复操作只改名/移除能确认属于本项目的代理；遇到归属不明的 `xinput1_3.dll` 会拒绝覆盖。
 
 ---
 
@@ -140,7 +161,26 @@ ACC 用全屏时，Alt+Tab 切回面板；无边框窗口模式更方便调手�
 | 官方 Xbox 无线适配器 | ⚠️ 未测试 |
 | 同时接方向盘 + 手柄 | 程序只驱动 Xbox 手柄；方向盘不受影响。多手柄时选哪个没有专门处理 |
 | ACC 平台 | PC Steam 版；主机版不适用 |
-| ACC 版本 | v0.2.0 在 2026-11 的 ACC 版本上测试；游戏大更新后如果震动变断续，先重装接管 |
+| ACC 版本 | 只测试过 `DEV.md` 记录的版本；其他版本未验证。游戏大更新后如果震动变断续，先重装接管 |
+
+### 验证状态
+
+**用户报告的实机检查（2026-12-02），仅限当前 Windows + ACC + Xbox 手柄组合：**
+
+- 代理接管安装成功；ACC 正常启动。
+- ATH Tk 面板四盏灯全绿，并有真实振动。
+- 点 **停止震动**、关闭面板和 ACC，再运行恢复原生脚本；用户确认 ACC 原生震动恢复。
+
+既有开发证据：离线单元测试 78/78；此前四通道独立实机振动检查；此前 CLI ACC 遥测/驾驶反馈检查。隔离 Fake Runtime/Tk/EXE 测试只是开发验证，不能替代真实硬件或正式发布验收。
+
+**v0.2.5 本地候选 GUI 检查：** 用户已确认最新 v0.2.5 候选 EXE GUI 启动正常。该证据仅限 GUI 启动，不包含 ACC 接管、HID/手柄输出、振动或真实设备断连/重连验收。
+
+**未验证 / 已接受的风险：**
+
+- 其他手柄、Windows 版本、Windows API/HID 组合和 ACC 版本。
+- 设备断连/重连：用户选择跳过，**未实测，接受风险**。
+- ACC telemetry stale/失效/恢复：没有专门证据，**未验证**。
+- v0.2.5 公开发布：尚未发布；本地候选不等于发布验收。
 
 ---
 
@@ -266,7 +306,8 @@ ACC 要进赛道；主菜单、暂停时都没有数据。
 - 四轮抱死不重复放到握把，继续只走左扳机的锁死嗒嗒
 - 推头 / 失控是启发式判定，极端工况可能误报或漏报；阈值在代码里，暂未全部外放
 - 握把震动是本程序自己混的，**没有原生兜底**；不满意可以「恢复原生」，但扳机就没了
-- 长距离耐力、蓝牙断连重连没有专门验证
+- 长距离耐力没有专门验证；设备断连/重连由用户选择跳过，**未实测**（接受风险）
+- ACC telemetry stale/失效/恢复没有单独验证
 - 官方无线适配器、Elite 2、第三方手柄未测
 - 扳机马达比握把更费电；蓝牙连接下续航会短一些
 - 没有托盘图标、开机自启；面板要一直开着（可以最小化）
@@ -298,14 +339,25 @@ ACC 要进赛道；主菜单、暂停时都没有数据。
 
 ---
 
-## 从源码运行 / 构建（可选）
+## 从源码运行 / 构建（开发用）
 
 需要 Python 3.11+，并且是**带 tkinter 的完整 Python**（不要用微软商店的占位版）。
 
+命令行入口：
+
 ```
-python src/main.py      # 命令行版
-python src/panel.py     # 图形面板
+python src/main.py            # 正常运行
+python src/main.py --status   # 每秒打印一行状态
+python src/main.py --seconds 30
 ```
+
+图形入口：
+
+```
+python src/panel.py
+```
+
+命令行入口还支持 `--hz`，默认 60。图形面板和命令行共用同一套运行协调逻辑。
 
 打包（Windows，PyInstaller）：
 
@@ -314,9 +366,9 @@ python -m pip install pyinstaller
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name ACC-Trigger-Haptics --paths src --add-data "tools\xinput_proxy\xinput1_3.dll;tools\xinput_proxy" src\panel.py
 ```
 
-产物是 `dist\ACC-Trigger-Haptics.exe`，可以直接上传到 Release。源码运行时，`开启接管.bat` / `恢复原生.bat`
-可以做同样的事；注意这两个脚本只认几个常见的 Steam 库路径，游戏装在别处时
-要在脚本里加一行自己的路径。不确定就用面板的「安装接管」，它会读 Steam 注册表。
+产物是 `dist\ACC-Trigger-Haptics.exe`（普通本地构建）。v0.2.5 候选使用同一命令，并加上 `--distpath dist\v0.2.5-candidate --workpath build\v0.2.5-candidate --specpath build\v0.2.5-candidate`，因此没有覆盖已有产物。候选运行版本为 `0.2.5`；它不是公开发布，也不替代 v0.2.4 正式版。
+
+源码工作时，`开启接管.bat` / `恢复原生.bat` 会调用 `panel.py --install <ACC Win64 目录>` / `--restore <ACC Win64 目录>`。它们要求 ACC 已关闭，并且只扫描四个硬编码的 Steam 库路径；游戏装在别处时，优先用面板的「安装接管」，它还会读取 Steam 注册表。
 
 ---
 

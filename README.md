@@ -10,7 +10,9 @@ Adds Xbox controller **trigger haptics** to Assetto Corsa Competizione (ACC).
 ACC only rumbles the two grips; this program reads the game's telemetry and uses all four
 motors: grips for road feel, triggers for braking, throttle and tyre limits.
 
-**Current version: v0.2.4** · [Download the latest release](https://github.com/T51hway/acc-trigger-haptics/releases/latest) · about 11 MB, single file, no Python required.
+**Stable release: v0.2.4** (single exe, about 11 MB) · [Latest published release](https://github.com/T51hway/acc-trigger-haptics/releases/latest)
+
+> **v0.2.5 release candidate (not published).** The source and runtime now report `v0.2.5`. A local onefile candidate was built on 2026-12-02; it is not a public release and no GitHub Release has been created.
 
 ![Control panel](docs/panel.en.png)
 
@@ -18,17 +20,29 @@ motors: grips for road feel, triggers for braking, throttle and tyre limits.
 
 ---
 
-## Safety
+## Safety and checksums
 
 The program is not code-signed, so Windows may warn that the publisher is unknown. That is expected.
 
-- exe SHA256: `557b94e2353aaa80e1bf66785f0faeaf398513d0838c9358f791f764dd145d4f`
-- Proxy DLL SHA256: `8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
-- The proxy DLL is ~60 lines of C: [`proxy.c`](tools/xinput_proxy/proxy.c); build command in the README next to it
-- After downloading, double-click `校验哈希.bat` ("verify hash"): it compares the fingerprint above and tells you whether it matches (the exe only for a release-only download; the proxy DLL too when running from source)
+### Historical v0.2.4 fingerprints
+
+The values below belong to the last published v0.2.4 build. **Do not use them to verify a v0.2.5 build.** No public v0.2.5 release artifact or release checksum exists yet.
+
+- v0.2.4 exe SHA256: `557b94e2353aaa80e1bf66785f0faeaf398513d0838c9358f791f764dd145d4f`
+- v0.2.4 proxy DLL SHA256: `8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
+- The proxy DLL in this source tree currently hashes to `8e284775...afe6c`; that is a source-tree file, not a v0.2.5 release check.
+- `校验哈希.bat` in this checkout still embeds the v0.2.4 values; it is not valid for a v0.2.5 build.
+- The proxy DLL is ~60 lines of C: [`proxy.c`](tools/xinput_proxy/proxy.c); build command in the README next to it.
+
+### v0.2.5 local release candidate (not published)
+
+- Candidate exe: `dist\v0.2.5-candidate\ACC-Trigger-Haptics.exe`
+- Size: 10,780,263 bytes
+- SHA256: `58A59EC39979DFAEEEC0636E5553B1A32FD4ED2BE5119C0D70D3327E85BB49D3`
+- This is the actual local candidate build, not a published release. `校验哈希.bat` still contains the v0.2.4 values and does not check this candidate.
 
 There is no fixed multi-engine scan report (the hash changes on every rebuild).
-If you want one, upload the exe / proxy DLL to VirusTotal yourself and compare it with the SHA256 values above.
+If you want one, upload the exe / proxy DLL to VirusTotal yourself and compare it with the fingerprints you are actually testing.
 
 ---
 
@@ -73,8 +87,8 @@ from controller rumble.
 
 ### Steps
 
-1. Download `ACC-Trigger-Haptics.exe` from
-   [Releases](https://github.com/T51hway/acc-trigger-haptics/releases/latest).
+1. Download the current stable `ACC-Trigger-Haptics.exe` (v0.2.4) from
+   [Releases](https://github.com/T51hway/acc-trigger-haptics/releases/latest); v0.2.5 is not released.
 2. Put it in a **normal folder**, for example `D:\ACC-Trigger-Haptics\`.
    Do not put it in `C:\Program Files`, and do not run it straight from the zip —
    the program writes its settings and log next to itself.
@@ -95,6 +109,13 @@ to the panel; borderless mode is more convenient for tuning.
 > You can minimize the panel, but **do not close it**. Closing stops the haptics and zeroes
 > the motors first; killing it from Task Manager may leave the motors running.
 > There is no tray icon and no auto-start.
+
+### Stopping, closing and restoring
+
+- **Stop haptics** stops output and zeroes all four motors; the panel and telemetry stay open, and **Start haptics** resumes.
+- Closing the panel stops haptics and zeroes the motors. Minimizing is fine; do not kill it from Task Manager.
+- To return to ACC's native rumble: click **Stop haptics**, close the panel, quit ACC, then run **Restore native** (or `恢复原生.bat` from a source checkout). Native ACC rumble returns; this project's trigger haptics and grip mix stop working.
+- Restore only renames/removes a proxy recognized as this project's; it refuses to overwrite an unknown `xinput1_3.dll`.
 
 ---
 
@@ -149,7 +170,26 @@ is still taken over, so neither the grips nor the triggers rumble — and nothin
 | Official Xbox Wireless Adapter | ⚠️ Untested |
 | Wheel + controller connected at the same time | Only the Xbox controller is driven; the wheel is unaffected. Multiple controllers are not explicitly handled |
 | ACC platform | PC (Steam); console versions are out of scope |
-| ACC version | v0.2.0 tested on the 2026-11 ACC build; if rumble becomes intermittent after a big game update, reinstall the takeover |
+| ACC version | Only the builds recorded in `DEV.md` have been tested; other builds are untested. If rumble becomes intermittent after a big game update, reinstall the takeover |
+
+### Verification status
+
+**User-reported real check (2026-12-02), limited to the current Windows + ACC + Xbox controller combination:**
+
+- Takeover installation succeeded; ACC started normally.
+- The ATH Tk panel showed four green lamps and produced real vibration.
+- After **Stop haptics**, the panel and ACC were closed, then the restore-native script was run; the user confirmed ACC's native rumble returned.
+
+Existing development evidence: offline unit tests 78/78; a prior four-channel real-vibration check; a prior CLI ACC telemetry/driving check. Isolated Fake Runtime/Tk/EXE tests are development checks only and do not replace hardware or release acceptance.
+
+**v0.2.5 local candidate GUI check:** the user confirmed that the latest v0.2.5 candidate EXE starts normally. This evidence is limited to GUI startup; it does not cover ACC takeover, HID/controller output, vibration, or real-device disconnect/reconnect acceptance.
+
+**Not verified / accepted gaps:**
+
+- Other controllers, Windows versions, Windows-API/HID combinations and ACC builds.
+- Device disconnect/reconnect: the user chose to skip this; **not tested, risk accepted**.
+- ACC telemetry stale/failure/recovery: no dedicated evidence; **not verified**.
+- A public v0.2.5 release: not published; the local candidate is not release acceptance.
 
 ---
 
@@ -282,7 +322,8 @@ No full lap needed. Do this once to confirm every channel:
   The thresholds live in code and are not all exposed
 - The grip rumble is this program's own mix, **with no native fallback**; if you dislike it,
   **Restore native**, but then the triggers stop working
-- Long sessions and Bluetooth reconnects have not been endurance-tested
+- Long sessions have not been endurance-tested; device disconnect/reconnect was skipped by the user and is **not verified** (risk accepted)
+- ACC telemetry stale/failure/recovery has not been separately verified
 - The official wireless adapter, Elite 2 and third-party controllers are untested
 - Trigger motors use more battery; Bluetooth battery life will be shorter
 - No tray icon, no auto-start; the panel must stay open (minimizing is fine)
@@ -318,14 +359,25 @@ project. The code is released under the MIT License; this notice does not replac
 
 ---
 
-## Run from source / build (optional)
+## Run from source / build (development)
 
 Requires Python 3.11+ with a full **tkinter** build (not the Microsoft Store placeholder).
 
+Console entry:
+
 ```
-python src/main.py      # console version
-python src/panel.py     # graphical panel
+python src/main.py            # normal console run
+python src/main.py --status   # print one status line per second
+python src/main.py --seconds 30
 ```
+
+GUI entry:
+
+```
+python src/panel.py
+```
+
+`--hz` is also available on the console entry; the default is 60. The GUI uses the Tk panel and the same runtime coordinator.
 
 Build (Windows, PyInstaller):
 
@@ -334,10 +386,9 @@ python -m pip install pyinstaller
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name ACC-Trigger-Haptics --paths src --add-data "tools\xinput_proxy\xinput1_3.dll;tools\xinput_proxy" src\panel.py
 ```
 
-The output is `dist\ACC-Trigger-Haptics.exe`, ready to upload to a release. When running from source,
-`开启接管.bat` / `恢复原生.bat` do the same install/restore job. Note that these scripts
-only check a few common Steam library paths; if the game is installed elsewhere, add your
-path to the script. If unsure, use the panel's **Install takeover**, which reads the Steam registry.
+The output is `dist\ACC-Trigger-Haptics.exe` for a normal local build. The v0.2.5 candidate was built with the same command plus `--distpath dist\v0.2.5-candidate --workpath build\v0.2.5-candidate --specpath build\v0.2.5-candidate`, so it did not overwrite existing products. The candidate reports `0.2.5`; it is not published and does not replace the v0.2.4 release.
+
+When running from a source checkout, `开启接管.bat` / `恢复原生.bat` call `panel.py --install <ACC Win64 folder>` / `--restore <ACC Win64 folder>`. They require ACC to be closed and only scan four hardcoded Steam-library paths; if the game is installed elsewhere, use the panel's **Install takeover**, which also reads the Steam registry.
 
 ---
 
