@@ -74,6 +74,65 @@ class TuningLoadTests(unittest.TestCase):
         self.assertEqual(tuning["trigger_event"], 0.4)
         self.assertGreaterEqual(len(messages), 3)
 
+    def test_bool_values_are_rejected_and_valid_neighbors_still_apply(self):
+        self.path.write_text(
+            "grip_road = true\n"
+            "trigger_floor = false\n"
+            "throttle_floor = 1.25\n"
+            "trigger_event = 0.40\n",
+            encoding="utf-8",
+        )
+        messages = []
+        ok, tuning = haptics_engine.load_tuning_result(
+            self.path, report=messages.append
+        )
+        self.assertTrue(ok)
+        self.assertEqual(tuning["grip_road"],
+                         haptics_engine.DEFAULT_TUNING["grip_road"])
+        self.assertEqual(tuning["trigger_floor"],
+                         haptics_engine.DEFAULT_TUNING["trigger_floor"])
+        self.assertEqual(tuning["throttle_floor"], 1.25)
+        self.assertEqual(tuning["trigger_event"], 0.40)
+        self.assertTrue(any("grip_road" in message for message in messages))
+        self.assertTrue(any("trigger_floor" in message
+                            for message in messages))
+
+    def test_hot_reload_bool_item_ignored_and_file_fallback_kept(self):
+        self.path.write_text(
+            "grip_road = 1.60\ntrigger_floor = 0.80\n", encoding="utf-8")
+        ok, previous = haptics_engine.load_tuning_result(self.path)
+        self.assertTrue(ok)
+        self.assertEqual(previous["grip_road"], 1.60)
+        self.assertEqual(previous["trigger_floor"], 0.80)
+
+        self.path.write_text(
+            "grip_road = true\ntrigger_floor = 0.90\n", encoding="utf-8")
+        messages = []
+        ok, updated = haptics_engine.load_tuning_result(
+            self.path, fallback=previous, report=messages.append)
+        self.assertTrue(ok)
+        self.assertEqual(updated["grip_road"],
+                         haptics_engine.DEFAULT_TUNING["grip_road"])
+        self.assertEqual(updated["trigger_floor"], 0.90)
+        self.assertTrue(any("grip_road" in message for message in messages))
+
+        # An unreadable file keeps the last good value passed as fallback.
+        self.path.write_text("grip_road = [broken\n", encoding="utf-8")
+        messages = []
+        ok, recovered = haptics_engine.load_tuning_result(
+            self.path, fallback=updated, report=messages.append)
+        self.assertFalse(ok)
+        self.assertEqual(recovered, updated)
+        self.assertTrue(messages)
+
+        self.path.unlink()
+        messages = []
+        ok, recovered = haptics_engine.load_tuning_result(
+            self.path, fallback=previous, report=messages.append)
+        self.assertFalse(ok)
+        self.assertEqual(recovered, previous)
+        self.assertTrue(messages)
+
 
 class TuningSaveTests(unittest.TestCase):
     def setUp(self):
@@ -113,6 +172,13 @@ class TuningSaveTests(unittest.TestCase):
 
     def test_existing_non_numeric_value_is_rejected_without_rewrite(self):
         original = 'grip_road = "high"\n'
+        self.path.write_text(original, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            panel.save_values(self.path, {"grip_road": 2.0})
+        self.assertEqual(self.path.read_text(encoding="utf-8"), original)
+
+    def test_existing_bool_value_is_rejected_without_rewrite(self):
+        original = "grip_road = true\n"
         self.path.write_text(original, encoding="utf-8")
         with self.assertRaises(ValueError):
             panel.save_values(self.path, {"grip_road": 2.0})

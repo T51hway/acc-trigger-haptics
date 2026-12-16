@@ -10,39 +10,29 @@ Adds Xbox controller **trigger haptics** to Assetto Corsa Competizione (ACC).
 ACC only rumbles the two grips; this program reads the game's telemetry and uses all four
 motors: grips for road feel, triggers for braking, throttle and tyre limits.
 
-**Current release: v0.2.5** (single exe, about 11 MB) · [Download v0.2.5](https://github.com/T51hway/acc-trigger-haptics/releases/tag/v0.2.5)
+## v0.3.0 · Windows 11 x64
 
-> **CLI + Tk panel.** v0.2.5 keeps the existing Tk control panel and console entry; the separate PySide6/v0.3.0 work is not part of this release.
+Extract the entire ZIP and keep `_internal` alongside `ACC-Trigger-Haptics.exe`. Run the EXE and connect your controller. Haptics start automatically when ACC sends telemetry.
 
-![Control panel](docs/panel.en.png)
+[ACC-Trigger-Haptics-v0.3.0-win-x64.zip](https://github.com/T51hway/acc-trigger-haptics/releases/download/v0.3.0/ACC-Trigger-Haptics-v0.3.0-win-x64.zip)
 
-*UI illustration: all four lamps green, sliders at their defaults. In real use the ACC telemetry lamp stays amber until you are on track.*
+SHA256
 
----
+`245a0e336ab321c29800b76b96868f329bc78aae5564e115188353cda88ad20a`
+
+- **Panel entry:** `src/qt_panel.py`, Qt Widgets single window with the native Windows 11 `windows11` style, system palette, accent color and system font scaling. Chinese prefers Microsoft YaHei UI, English prefers Segoe UI; body and titles are Regular 400 (titles are slightly larger), with no global QSS.
+- **Auto-enable and switch:** the Start/Stop buttons are gone. The panel starts in standby and outputs haptics only after a controller is connected and valid telemetry is available; with no valid telemetry it keeps zero output. The Enable haptics switch next to the Feel title defaults to on and is not persisted. Turning it off stops and zeroes output while keeping the panel, telemetry and proxy untouched; turning it back on reuses the existing Runtime/writer and never replays an old non-zero target.
+- **State meanings:** Proxy DLL (installed / not installed / unrecognized), Controller (connected / waiting / not started), ACC telemetry (waiting for game / live / interrupted) and Haptics (off / standby / running / error) are derived from real Runtime snapshots and reliable diagnostics. Running requires enabled, connected controller and live telemetry; `driving=True` alone is never shown as normal running.
+- **Bottom status:** prioritises waiting for controller, waiting for ACC telemetry, haptics enabled/running/off or explicit errors. Temporary messages such as language changes or saves clear after about 2 seconds; errors are not immediately replaced by ordinary wait prompts. Full diagnostics stay in `panel.log`.
+- **Simplified layout:** the Feel header has a native `QCheckBox` on the right; usage/autosave instructions moved to tooltips. Six tuning groups, install/restore, language, log and version remain; width is nearly unchanged and height is reduced.
+- **Retained entries:** `src/panel.py` (Tk), `src/main.py` (CLI), `开启接管.bat` and `恢复原生.bat` keep their original manual start/stop behavior.
+
+- **Data location:** `手感设置.toml`, `panel-settings.json`, and `panel.log` stay next to the EXE, never in `_internal`; Chinese paths, paths with spaces, and launching from another working directory are supported.
+- **Verification:** run `verify_sha256.ps1` (or `verify_sha256.bat`) after extraction; it checks every delivered file against `SHA256SUMS.txt` and fails on a missing manifest, missing file, or hash mismatch.
 
 ## Safety and checksums
 
 The program is not code-signed, so Windows may warn that the publisher is unknown. That is expected.
-
-### Current v0.2.5 fingerprints
-
-- Release asset: [ACC-Trigger-Haptics.exe](https://github.com/T51hway/acc-trigger-haptics/releases/download/v0.2.5/ACC-Trigger-Haptics.exe)
-- Size: 10,780,263 bytes
-- SHA256: `58A59EC39979DFAEEEC0636E5553B1A32FD4ED2BE5119C0D70D3327E85BB49D3`
-- Proxy DLL SHA256: `8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
-- The proxy DLL in this source tree currently hashes to `8e284775...afe6c`; this is the project proxy fingerprint, not a separate v0.2.5 exe check.
-- `校验哈希.bat` in this checkout still embeds the v0.2.4 exe values; it is not valid for the v0.2.5 release asset. Compare v0.2.5 against the SHA256 above.
-- The proxy DLL is ~60 lines of C: [`proxy.c`](tools/xinput_proxy/proxy.c); build command in the README next to it.
-
-### Historical v0.2.4 fingerprints
-
-- v0.2.4 exe SHA256: `557b94e2353aaa80e1bf66785f0faeaf398513d0838c9358f791f764dd145d4f`
-- v0.2.4 proxy DLL SHA256: `8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
-
-There is no fixed multi-engine scan report (the hash changes on every rebuild).
-If you want one, upload the exe / proxy DLL to VirusTotal yourself and compare it with the fingerprints you are actually testing.
-
----
 
 ## What it gives you, what it takes away
 
@@ -74,7 +64,7 @@ from controller rumble.
 
 ### Before you start
 
-- Windows 10 / 11
+- Windows 11 (v0.3.0); Windows 10 untested
 - Controller: Xbox Series X|S (tested). Xbox 360 has no trigger motors; other Xbox controllers
   (One / One S / Elite 2) are untested and not guaranteed to work.
 - Turn off **Steam Input** in Steam:
@@ -85,34 +75,16 @@ from controller rumble.
 
 ### Steps
 
-1. Download `ACC-Trigger-Haptics.exe` (v0.2.5) from the
-   [v0.2.5 Release](https://github.com/T51hway/acc-trigger-haptics/releases/tag/v0.2.5).
-2. Put it in a **normal folder**, for example `D:\ACC-Trigger-Haptics\`.
-   Do not put it in `C:\Program Files`, and do not run it straight from the zip —
-   the program writes its settings and log next to itself.
-3. Double-click it. The first run may show Windows SmartScreen:
-   click **More info** → **Run anyway**.
-4. Click **Install takeover**. It copies a small proxy DLL into the ACC folder
-   that does one thing: stops ACC from zeroing the controller rumble every frame.
-   **It takes effect the next time ACC starts**; if ACC is running, the panel asks you to quit it first.
-5. Start ACC and get on track (not the main menu).
-6. Back in the panel, click **Start haptics**.
-7. Four green lamps = Proxy DLL / Controller / ACC telemetry / Haptics all working.
-8. Drag the sliders to tune; changes apply within a second, no game restart needed.
+1. Extract the ZIP above into a writable folder. Close older versions first and use a fresh folder.
+2. Run `verify_sha256.bat`, then open `ACC-Trigger-Haptics.exe`.
+3. With ACC closed, click **Install takeover**. Skip this step if the proxy is already installed.
+4. Start ACC and enter a track. Haptics start when the controller is connected and telemetry is available.
+5. Adjust the sliders or enter values. Changes save automatically. Keep the panel open or minimized.
 
-While running, Start haptics is greyed out; use Stop haptics. The language switch is at the
-bottom left; the version number is at the bottom right. If ACC is in fullscreen, Alt+Tab back
-to the panel; borderless mode is more convenient for tuning.
+### Pause and restore
 
-> You can minimize the panel, but **do not close it**. Closing stops the haptics and zeroes
-> the motors first; killing it from Task Manager may leave the motors running.
-> There is no tray icon and no auto-start.
+Clear **Enable haptics** to pause until you enable it again or restart the panel. To restore native rumble, exit ACC completely, click **Restore native**, then close the panel.
 
-### Stopping, closing and restoring
-
-- **Stop haptics** stops output and zeroes all four motors; the panel and telemetry stay open, and **Start haptics** resumes.
-- Closing the panel stops haptics and zeroes the motors. Minimizing is fine; do not kill it from Task Manager.
-- To return to ACC's native rumble: click **Stop haptics**, close the panel, quit ACC, then run **Restore native** (or `恢复原生.bat` from a source checkout). Native ACC rumble returns; this project's trigger haptics and grip mix stop working.
 - Restore only renames/removes a proxy recognized as this project's; it refuses to overwrite an unknown `xinput1_3.dll`.
 
 ---
@@ -160,7 +132,7 @@ is still taken over, so neither the grips nor the triggers rumble — and nothin
 
 | Item | Status |
 | --- | --- |
-| Windows | 10 / 11 |
+| Windows | 11 (v0.3.0); Windows 10 untested |
 | Xbox Series X\|S | ✅ Bluetooth / USB-C; tested |
 | Other Xbox controllers (One / One S / Elite 2) | ⚠️ Untested; they have trigger motors, but are not guaranteed to work |
 | Xbox 360 controller | ❌ No trigger motors |
@@ -170,43 +142,11 @@ is still taken over, so neither the grips nor the triggers rumble — and nothin
 | ACC platform | PC (Steam); console versions are out of scope |
 | ACC version | Only the builds recorded in `DEV.md` have been tested; other builds are untested. If rumble becomes intermittent after a big game update, reinstall the takeover |
 
-### Verification status
-
-**Earlier user-reported real check (2026-12-02), limited to the current Windows + ACC + Xbox controller combination:**
-
-- Takeover installation succeeded; ACC started normally.
-- The ATH Tk panel showed four green lamps and produced real vibration.
-- After **Stop haptics**, the panel and ACC were closed, then the restore-native script was run; the user confirmed ACC's native rumble returned.
-
-Existing development evidence: offline unit tests 78/78; a prior four-channel real-vibration check; a prior CLI ACC telemetry/driving check. Isolated Fake Runtime/Tk/EXE tests are development checks only and do not replace hardware or release acceptance.
-
-**v0.2.5 release GUI check:** the user confirmed that the v0.2.5 release EXE starts normally. This evidence is limited to GUI startup; it does not cover ACC takeover, HID/controller output, vibration, or real-device disconnect/reconnect acceptance.
-
-**Not verified / accepted gaps:**
-
-- Other controllers, Windows versions, Windows-API/HID combinations and ACC builds.
-- Device disconnect/reconnect: the user chose to skip this; **not tested, risk accepted**.
-- ACC telemetry stale/failure/recovery: no dedicated evidence; **not verified**.
-- The v0.2.5 release is published, but the GUI check is not full hardware acceptance.
-
----
-
 ## Troubleshooting
 
-Check the four lamps first:
+Check that the proxy is installed, the controller is connected, telemetry is updating and **Enable haptics** is checked.
 
-![Panel before starting](docs/panel-idle.en.png)
-
-*Real first-launch state (the takeover is installed in this example): haptics not started, no ACC telemetry yet.*
-
-| Lamp | Green means | If it is not green |
-| --- | --- | --- |
-| Proxy DLL | Installed | Click **Install takeover**; quit ACC completely first |
-| Controller | Connected (only after Start haptics; amber "waiting" if not connected) | Click Start haptics first; if it stays amber, press a button, check Bluetooth pairing, and make sure Steam Input is off |
-| ACC telemetry | Live | You must be on track; no data in the main menu / while paused is normal |
-| Haptics | Running | Click **Start haptics** |
-
-**All four green, but the triggers do not vibrate**
+**All indicators active but no trigger feedback**
 
 - Is Steam Input on again?
 - Did you turn vibration off in the controller firmware / Xbox Accessories?
@@ -359,7 +299,7 @@ project. The code is released under the MIT License; this notice does not replac
 
 ## Run from source / build (development)
 
-Requires Python 3.11+ with a full **tkinter** build (not the Microsoft Store placeholder).
+Requires Python 3.12+ with a full **tkinter** build (not the Microsoft Store placeholder).
 
 Console entry:
 
@@ -369,22 +309,28 @@ python src/main.py --status   # print one status line per second
 python src/main.py --seconds 30
 ```
 
-GUI entry:
+GUI entry (v0.3.0 Qt panel):
+
+```
+python src/qt_panel.py
+```
+
+Legacy Tk panel entry (retained):
 
 ```
 python src/panel.py
 ```
 
-`--hz` is also available on the console entry; the default is 60. The GUI uses the Tk panel and the same runtime coordinator.
+`--hz` is also available on the console entry; the default is 60. The Qt panel, Tk panel and console entry share the same runtime coordinator.
 
-Build (Windows, PyInstaller):
+Build the v0.3.0 (Windows 11 x64, PyInstaller onedir):
 
 ```
-python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name ACC-Trigger-Haptics --paths src --add-data "tools\xinput_proxy\xinput1_3.dll;tools\xinput_proxy" src\panel.py
+uv pip install --python .venv\Scripts\python.exe -r requirements-build.txt
+.venv\Scripts\python.exe build_win.py
 ```
 
-The output is `dist\ACC-Trigger-Haptics.exe` for a normal local build. The v0.2.5 release was built with the same command plus `--distpath dist\v0.2.5-candidate --workpath build\v0.2.5-candidate --specpath build\v0.2.5-candidate`. It reports `0.2.5` and is the currently published release.
+`build_win.py` uses the locked Python 3.12.15 x64 / PySide6-Essentials 6.12.0 / Qt 6.12.0 / PyInstaller 6.22.3 / pyinstaller-hooks-contrib 2026.11 environment, builds `src/qt_panel.py` with `--onedir --windowed`, bundles the Windows platform plugin, `windows11` style plugin, `qtbase_zh_CN.qm`, Tk runtime, proxy DLL, app icon and license files, and produces `dist\ACC-Trigger-Haptics-v0.3.0-win-x64\` plus the matching ZIP with generated `SHA256SUMS.txt` and verification scripts. The old v0.2.5 onefile build command is kept in `DEV.md` as historical record; do not use it for the v0.3.0.
 
 When running from a source checkout, `开启接管.bat` / `恢复原生.bat` call `panel.py --install <ACC Win64 folder>` / `--restore <ACC Win64 folder>`. They require ACC to be closed and only scan four hardcoded Steam-library paths; if the game is installed elsewhere, use the panel's **Install takeover**, which also reads the Steam registry.
 

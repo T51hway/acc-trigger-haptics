@@ -279,8 +279,13 @@ def load_tuning_result(path=None, fallback=None, report=None):
     for key, (low, high) in TUNING_RANGES.items():
         if key not in data:
             continue
+        raw = data[key]
+        # bool is a subclass of int; reject it before float() can turn True/False into 1/0.
+        if isinstance(raw, bool):
+            say(t("cfg_not_number", key))
+            continue
         try:
-            value = float(data[key])
+            value = float(raw)
         except (TypeError, ValueError):
             say(t("cfg_not_number", key))
             continue

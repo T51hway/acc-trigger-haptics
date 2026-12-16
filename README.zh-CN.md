@@ -8,38 +8,29 @@
 给《神力科莎：竞技版》（ACC）补上 Xbox 手柄的**扳机震动**。ACC 原生只震两个握把；
 这个程序读游戏遥测，把四个马达都用起来：握把给路感，扳机给刹车、油门和轮胎极限。
 
-**当前版本：v0.2.5**（单文件 exe，约 11 MB）· [下载 v0.2.5](https://github.com/T51hway/acc-trigger-haptics/releases/tag/v0.2.5)
+## v0.3.0 · Windows 11 x64
 
-> **CLI + Tk 面板。** v0.2.5 继续使用现有 Tk 控制面板和命令行入口；独立的 PySide6/v0.3.0 工作不属于本版本。
+完整解压 ZIP，保留同目录的 `_internal`。双击 `ACC-Trigger-Haptics.exe`，连接手柄并进入赛道后自动启用震动。
 
-![控制面板](docs/panel.png)
+[ACC-Trigger-Haptics-v0.3.0-win-x64.zip](https://github.com/T51hway/acc-trigger-haptics/releases/download/v0.3.0/ACC-Trigger-Haptics-v0.3.0-win-x64.zip)
 
-*界面示意：四盏灯全绿、滑块在默认值时的面板。实际未进游戏时，ACC 遥测灯是黄的。*
+SHA256
 
----
+`245a0e336ab321c29800b76b96868f329bc78aae5564e115188353cda88ad20a`
+
+- **面板入口**：`src/qt_panel.py`，Qt Widgets 单窗口，使用 Windows 11 原生 `windows11` 样式、系统调色板、强调色和字体缩放能力；中文优先 Microsoft YaHei UI、英文优先 Segoe UI，正文与标题均为 Regular 400（标题略大一号），不使用全局 QSS。
+- **自动启用与开关**：删除“开始震动 / 停止震动”按钮；启动后自动进入待命，满足手柄连接和有效遥测条件后自动输出震动，无有效遥测时保持零输出。标题右侧的“启用震动”开关默认开启、不持久化，关闭后停止并清零但保留面板、遥测和代理，重新开启不重复创建 Runtime / writer，也不重放旧的非零目标。
+- **状态定义**：代理 DLL（已安装 / 未安装 / 无法确认归属）、手柄（已连接 / 等待连接 / 未启动）、ACC 遥测（等待游戏 / 更新中 / 数据中断）、震动（已关闭 / 待命 / 运行中 / 异常）均基于真实 Runtime 快照和可靠诊断；“运行中”要求已启用、手柄已连接且有效遥测可用，不把 `driving=True` 单独当成正常工作。
+- **底部提示**：优先显示等待手柄、等待 ACC 遥测、震动已启用/运行中/已关闭或明确的异常；语言切换、保存等临时提示约 2 秒后恢复状态提示，异常不会被普通等待提示立即覆盖；完整诊断写入 `panel.log`。
+- **界面精简**：“手感”标题右侧放原生 `QCheckBox`，操作与自动保存说明移入悬停提示；保留六组参数、安装接管 / 恢复原生、语言选择、日志和版本号；窗口宽度基本不变、高度收紧。
+- **保留入口**：`src/panel.py`（Tk）、`src/main.py`（CLI）、`开启接管.bat` / `恢复原生.bat` 原样保留，Tk/CLI 仍保持原有手动启停行为。
+
+- **数据位置**：`手感设置.toml`、`panel-settings.json`、`panel.log` 与 EXE 同目录，不写入 `_internal`；支持中文路径、含空格路径和从其他工作目录启动。
+- **校验**：解压后运行 `verify_sha256.ps1`（或 `verify_sha256.bat`），按 `SHA256SUMS.txt` 检查交付目录全部文件；清单缺失、文件缺失或哈希不符会返回失败。
 
 ## 安全性与校验值
 
 程序没有数字签名，Windows 可能提示「未知发布者」，这是正常的。
-
-### 当前 v0.2.5 指纹
-
-- 发布资产：[ACC-Trigger-Haptics.exe](https://github.com/T51hway/acc-trigger-haptics/releases/download/v0.2.5/ACC-Trigger-Haptics.exe)
-- 大小：10,780,263 字节
-- SHA256：`58A59EC39979DFAEEEC0636E5553B1A32FD4ED2BE5119C0D70D3327E85BB49D3`
-- 代理 DLL 指纹（SHA256）：`8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
-- 当前源码树里的代理 DLL 仍是 `8e284775...afe6c`；这是项目代理的指纹，不是另一个 v0.2.5 exe 校验值。
-- 本工作区的 `校验哈希.bat` 仍写着 v0.2.4 的 exe 指纹；不要用它校验 v0.2.5 发布资产，请对照上面的 v0.2.5 SHA256。
-- 代理 DLL 只有 60 行 C 源码：[`proxy.c`](tools/xinput_proxy/proxy.c)，编译命令在同目录的 README。
-
-### 历史 v0.2.4 指纹
-
-- v0.2.4 exe 指纹（SHA256）：`557b94e2353aaa80e1bf66785f0faeaf398513d0838c9358f791f764dd145d4f`
-- v0.2.4 代理 DLL 指纹（SHA256）：`8e284775850c9cba345b2b9912a71a45050f84c9186a0387387f5105cd4afe6c`
-
-没有固定的多引擎扫描报告：exe 每次重新打包哈希都会变。需要的话，可以把实际要用的 exe / 代理 DLL 上传到 VirusTotal，对照你正在测试的文件指纹。
-
----
 
 ## 它会给你什么，会拿走什么
 
@@ -69,7 +60,7 @@
 
 ### 前提
 
-- Windows 10 / 11
+- Windows 11（v0.3.0）；Windows 10 未测试
 - 手柄：Xbox Series X|S（已实测）。Xbox 360 没有扳机马达；其它 Xbox 手柄（One / One S / Elite 2）未测试，不保证可用。
 - 在 Steam 里关掉 **Steam 输入**：
   Steam → 设置 → 控制器 → 为 Xbox 控制器启用 Steam 输入（关）。
@@ -78,32 +69,16 @@
 
 ### 步骤
 
-1. 从 [v0.2.5 Release](https://github.com/T51hway/acc-trigger-haptics/releases/tag/v0.2.5) 下载
-   `ACC-Trigger-Haptics.exe`（v0.2.5）。
-2. 把它放进一个**普通文件夹**，比如 `D:\ACC-Trigger-Haptics\`。
-   不要放 `C:\Program Files`，也不要每次从压缩包里直接双击——
-   程序要在自己旁边写设置和日志。
-3. 双击运行。第一次可能遇到 Windows SmartScreen：
-   点「更多信息」→「仍要运行」。
-4. 点 **「安装接管」**。它会往 ACC 目录放一个小代理 DLL，只做一件事：
-   不让 ACC 每帧把手柄震动清零。**装完要下次启动 ACC 才生效**；
-   ACC 正在运行时会提示你先退出。
-5. 启动 ACC，进入赛道（不要停在主菜单）。
-6. 回到面板，点 **「开始震动」**。
-7. 四盏灯全绿 = 代理 DLL / 手柄 / ACC 遥测 / 震动 都在工作。
-8. 拖动滑块调手感，1 秒内生效，不用重启游戏。
+1. 下载上方 ZIP，解压到有写入权限的独立目录。升级时先退出旧版，不要混用不同版本的文件。
+2. 双击 `verify_sha256.bat` 校验文件，再打开 `ACC-Trigger-Haptics.exe`。
+3. 完全退出 ACC 后点击 **安装接管**。已显示「已安装」可跳过。
+4. 启动 ACC，进入赛道。手柄连接且遥测更新后，震动从「待命」变为「运行中」。
+5. 拖动滑块或输入数值，设置自动保存。保持面板打开，可最小化。
 
-运行中「开始震动」会变灰，点「停止震动」可停。左下角可以切换 English / 中文，右下角显示版本号。
-ACC 用全屏时，Alt+Tab 切回面板；无边框窗口模式更方便调手感。
+### 暂停与恢复原生
 
-> 面板可以最小化，但**不要关**。关窗口会先停止震动并清零马达；
-> 用任务管理器强杀可能留下马达在震。程序没有托盘图标，也没有开机自启。
+取消勾选 **启用震动** 可临时停止输出，再次启动面板时默认开启。要恢复游戏原生震动，完全退出 ACC，在面板中点击 **恢复原生**，再关闭面板。
 
-### 停止、关闭与恢复原生
-
-- **停止震动**会停止输出并清零四个马达；面板和遥测继续运行，点 **开始震动** 可以恢复。
-- 关闭面板会停止震动并清零马达。可以最小化，但不要用任务管理器强杀。
-- 要恢复 ACC 原生震动：先点 **停止震动**，关闭面板，完全退出 ACC，再运行 **恢复原生**（源码工作区可运行 `恢复原生.bat`）。恢复后 ACC 原生震动回来，本项目的扳机震动和握把混音不再工作。
 - 恢复操作只改名/移除能确认属于本项目的代理；遇到归属不明的 `xinput1_3.dll` 会拒绝覆盖。
 
 ---
@@ -151,7 +126,7 @@ ACC 用全屏时，Alt+Tab 切回面板；无边框窗口模式更方便调手�
 
 | 项目 | 情况 |
 | --- | --- |
-| Windows | 10 / 11 |
+| Windows | 11（v0.3.0）；Windows 10 未测试 |
 | Xbox Series X\|S | ✅ 蓝牙 / USB-C；已实测 |
 | 其它 Xbox 手柄（Xbox One / One S / Elite 2） | ⚠️ 未测试；有扳机马达，但不保证可用 |
 | Xbox 360 手柄 | ❌ 没有扳机马达 |
@@ -161,43 +136,11 @@ ACC 用全屏时，Alt+Tab 切回面板；无边框窗口模式更方便调手�
 | ACC 平台 | PC Steam 版；主机版不适用 |
 | ACC 版本 | 只测试过 `DEV.md` 记录的版本；其他版本未验证。游戏大更新后如果震动变断续，先重装接管 |
 
-### 验证状态
-
-**此前的用户实机检查（2026-12-02），仅限当前 Windows + ACC + Xbox 手柄组合：**
-
-- 代理接管安装成功；ACC 正常启动。
-- ATH Tk 面板四盏灯全绿，并有真实振动。
-- 点 **停止震动**、关闭面板和 ACC，再运行恢复原生脚本；用户确认 ACC 原生震动恢复。
-
-既有开发证据：离线单元测试 78/78；此前四通道独立实机振动检查；此前 CLI ACC 遥测/驾驶反馈检查。隔离 Fake Runtime/Tk/EXE 测试只是开发验证，不能替代真实硬件或正式发布验收。
-
-**v0.2.5 发布版 GUI 检查：** 用户已确认 v0.2.5 发布 EXE GUI 启动正常。该证据仅限 GUI 启动，不包含 ACC 接管、HID/手柄输出、振动或真实设备断连/重连验收。
-
-**未验证 / 已接受的风险：**
-
-- 其他手柄、Windows 版本、Windows API/HID 组合和 ACC 版本。
-- 设备断连/重连：用户选择跳过，**未实测，接受风险**。
-- ACC telemetry stale/失效/恢复：没有专门证据，**未验证**。
-- v0.2.5 已发布，但 GUI 检查不等于完整硬件验收。
-
----
-
 ## 排障
 
-先看四盏灯：
+先确认代理已安装、手柄已连接、遥测更新且已勾选「启用震动」。
 
-![未进入游戏时的面板状态](docs/panel-idle.png)
-
-*真实启动、还没开始震动时的状态（示例中代理 DLL 已装）：手柄未启动、ACC 遥测没有数据。*
-
-| 灯 | 绿色代表 | 不绿怎么办 |
-| --- | --- | --- |
-| 代理 DLL | 已安装 | 点「安装接管」；ACC 要先完全退出 |
-| 手柄 | 已连接（点「开始震动」后才会亮；没连上时是黄的「等待连接」） | 先点「开始震动」；如果还是黄的，按一下手柄、检查蓝牙配对、确认 Steam 输入已关 |
-| ACC 遥测 | 正在更新 | 必须进入赛道；主菜单 / 暂停时没有数据是正常的 |
-| 震动 | 正在运行 | 点「开始震动」 |
-
-**四盏灯全绿，但扳机不震**
+**状态正常但扳机不震**
 
 - Steam 输入是不是又开了？
 - 手柄固件 / Xbox Accessories 里是不是把震动关了？
@@ -339,7 +282,7 @@ ACC 要进赛道；主菜单、暂停时都没有数据。
 
 ## 从源码运行 / 构建（开发用）
 
-需要 Python 3.11+，并且是**带 tkinter 的完整 Python**（不要用微软商店的占位版）。
+需要 Python 3.12+，并且是**带 tkinter 的完整 Python**（不要用微软商店的占位版）。
 
 命令行入口：
 
@@ -349,22 +292,28 @@ python src/main.py --status   # 每秒打印一行状态
 python src/main.py --seconds 30
 ```
 
-图形入口：
+图形入口（v0.3.0 Qt 面板）：
+
+```
+python src/qt_panel.py
+```
+
+旧 Tk 面板入口（保留）：
 
 ```
 python src/panel.py
 ```
 
-命令行入口还支持 `--hz`，默认 60。图形面板和命令行共用同一套运行协调逻辑。
+命令行入口还支持 `--hz`，默认 60。Qt 面板、Tk 面板和命令行共用同一套运行协调逻辑。
 
-打包（Windows，PyInstaller）：
+构建 v0.3.0（Windows 11 x64，PyInstaller onedir）：
 
 ```
-python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name ACC-Trigger-Haptics --paths src --add-data "tools\xinput_proxy\xinput1_3.dll;tools\xinput_proxy" src\panel.py
+uv pip install --python .venv\Scripts\python.exe -r requirements-build.txt
+.venv\Scripts\python.exe build_win.py
 ```
 
-产物是 `dist\ACC-Trigger-Haptics.exe`（普通本地构建）。v0.2.5 发布版使用同一命令，并加上 `--distpath dist\v0.2.5-candidate --workpath build\v0.2.5-candidate --specpath build\v0.2.5-candidate`。运行版本为 `0.2.5`，是当前已发布版本。
+`build_win.py` 使用锁定的 Python 3.12.15 x64 / PySide6-Essentials 6.12.0 / Qt 6.12.0 / PyInstaller 6.22.3 / pyinstaller-hooks-contrib 2026.11，以 `--onedir --windowed` 构建 `src/qt_panel.py`，并收录 Windows 平台插件、`windows11` 样式插件、Qt `qtbase_zh_CN.qm` 翻译、Tk 运行时、代理 DLL、应用图标和许可文件；输出 `dist\ACC-Trigger-Haptics-v0.3.0-win-x64\` 与同名 ZIP，自动生成 `SHA256SUMS.txt` 和校验脚本。v0.2.5 旧 onefile 构建命令仅作为历史记录保留在 DEV.md；不要用它构建 v0.3.0。
 
 源码工作时，`开启接管.bat` / `恢复原生.bat` 会调用 `panel.py --install <ACC Win64 目录>` / `--restore <ACC Win64 目录>`。它们要求 ACC 已关闭，并且只扫描四个硬编码的 Steam 库路径；游戏装在别处时，优先用面板的「安装接管」，它还会读取 Steam 注册表。
 

@@ -2,7 +2,13 @@
 
 > 本文件是项目唯一的日常进度与交接文档。只记录当前有效事实、决定、任务状态、验证结果和下一步；历史背景放在 `docs/development/`。全局协作、授权和执行边界以 AgentDock managed dev-orchestrator Skill 为准；本文件仅记录 ATH 项目状态与交接信息。
 
-## 当前目标
+## v0.3.0 · Windows 11 x64
+
+Qt 面板默认自动待命。使用 Python 3.12 x64 安装 requirements-build.txt 和 requirements-qt.txt 后运行 `python build_win.py`。发布包使用 RC2 已验证的程序与依赖，更新随包说明和 SHA256 清单。
+
+## v0.2.5 历史记录
+
+### 当时目标
 
 **v0.2.5：以 v0.2.4 为稳定基线，先整理底层架构，不增加面向用户的新功能。**
 
